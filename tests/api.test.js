@@ -246,6 +246,50 @@ test('GET /health returns 200 ok without auth', async () => {
   assert.equal(body.service, 'gentleman-gym-api')
 })
 
+test('GET /health is not blocked by CORS or other global middleware', async () => {
+  const app = createTestApp()
+  for (const origin of ['https://unknown-origin.example.com', 'null']) {
+    const res = await invokeApp(app, '/health', {
+      headers: { Origin: origin },
+    })
+    assert.equal(res.status, 200, `Expected 200 for /health with Origin: ${origin}`)
+    assert.equal(res.json().status, 'ok')
+  }
+})
+
+test('Live Express server listening on 0.0.0.0 responds promptly to GET /health', async () => {
+  const app = createTestApp()
+  const server = await new Promise((resolve, reject) => {
+    const s = app.listen(0, '0.0.0.0', () => resolve(s))
+    s.on('error', reject)
+  })
+
+  try {
+    const address = server.address()
+    assert.equal(address.address, '0.0.0.0')
+    assert.ok(address.port > 0)
+
+    const start = performance.now()
+    const res = await fetch(`http://127.0.0.1:${address.port}/health`, {
+      headers: {
+        'User-Agent': 'Render/1.0',
+        Origin: 'https://render-healthcheck.example.com',
+      },
+      signal: AbortSignal.timeout(2000),
+    })
+    const elapsedMs = performance.now() - start
+
+    assert.equal(res.status, 200)
+    assert.ok(elapsedMs < 2000, `Expected prompt /health response, took ${elapsedMs}ms`)
+    const body = await res.json()
+    assert.equal(body.status, 'ok')
+    assert.equal(body.service, 'gentleman-gym-api')
+  } finally {
+    server.closeAllConnections?.()
+    await new Promise((resolve) => server.close(resolve))
+  }
+})
+
 test('CORS allows configured Vercel origin and rejects unknown origins', async () => {
   const app = createTestApp()
   const allowed = await invokeApp(app, '/api/trainers/public', {

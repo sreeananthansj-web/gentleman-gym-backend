@@ -34,6 +34,9 @@ export function createApp({ env, supabaseClients, logger: customLogger } = {}) {
   app.disable('x-powered-by')
   app.set('trust proxy', env.trustProxy)
 
+  // Mount health check before global security/CORS/body-parsing middleware so probes never get blocked or delayed.
+  app.use('/health', createHealthRouter())
+
   app.use(helmet())
 
   const allowedOrigins = new Set(env.corsAllowedOrigins)
@@ -70,7 +73,6 @@ export function createApp({ env, supabaseClients, logger: customLogger } = {}) {
     next()
   })
 
-  app.use('/health', createHealthRouter())
   app.use('/api', apiLimiter)
 
   app.use(
